@@ -1,4 +1,4 @@
-Welcome to the go-map wiki!2017-08-16
+2017-08-16
 问题："concurrent hash writes error" panic
 调用栈已经知道看到了panic 的地方
 h.ctx.Writer.Header().Set("Content-Type", ContentTypeJSON),这个是调用类似于标准库里的代码哦，查看具体实现，源码看起：
