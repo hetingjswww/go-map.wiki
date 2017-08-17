@@ -68,3 +68,46 @@ if c.r.remain != c.server.initialReadLimitSize() {
 c.setState(c.rwc, StateActive)
 }
 全在最后的for循环里串行执行，于是为在另一台机器上也执行上面那条bash语句，for循环，两个shell终端一起跑，发现这个server 会另建立一个connect，于是出现了并行的访问map变量了，于是就复线出了bug，于是在出bug 那句话前后加上锁，再跑bash 语句，跑了n次都没有出现同时写map 程序挂掉的问题了。
+
+感觉加锁虽然没有复现问题了，但是仔细看看并没有解决根本问题。源代码
+func (h *handler) handle(w http.ResponseWriter, r *http.Request, p handlers.Params) {
+	recorder := Recorder{status: http.StatusOK, rw: w}
+        //---------修改前------------//
+	h.ctx.Params = p
+	h.ctx.Writer = &recorder
+	h.ctx.Request = r
+
+	h.ctx.Writer.Header().Set("Content-Type", ContentTypeJSON)
+        //----------修改前-----------//
+        //----------修改后-----------//
+	var ctx handlers.Context
+	ctx.Params = p
+	ctx.Writer = &recorder
+	ctx.Request = r
+	ctx.Lock = h.ctx.Lock
+	ctx.Tasks = h.ctx.Tasks
+	ctx.Config = h.ctx.Config
+	ctx.BasePath = h.ctx.BasePath
+	ctx.Writer.Header().Set("Content-Type", ContentTypeJSON)
+        //----------修改后--------------//
+	f := func() {
+		defer func() {
+			if r := recover(); r != nil {
+				syslogger.Err(string(debug.Stack()))
+                                //---------------修改前--------------------//
+				h.ctx.Writer.WriteHeader(http.StatusInternalServerError)
+                                //----------------修改前-------------------//
+                                //----------------修改后--------------------//
+				ctx.Writer.WriteHeader(http.StatusInternalServerError)
+                                //----------------修改后---------------------//
+			}
+		}()
+                //--------------修改前-------------------//
+		h.handler(h.ctx)
+                //---------------修改前-----------------//
+                //---------------修改后------------------//
+		h.handler(ctx)
+                //-------------修改后--------------------//
+	}
+
+所以从上面代码看出，其实就是把一个不可重入的handle函数改为了可并行重入的函数，ok问题解决。
